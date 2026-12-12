@@ -48,6 +48,11 @@ powershell -ExecutionPolicy Bypass -File installer\build.ps1   # -> dist\Attenda
 Needs Rust (MSVC toolchain) and Inno Setup 6 for the installer. Pushing a `v*` tag builds the
 installer and publishes it as a release.
 
+## Roadmap
+
+- [ ] Code signing for the installer via [SignPath Foundation](https://signpath.org) (free for
+  open-source projects), for a later release.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

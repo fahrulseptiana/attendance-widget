@@ -8,7 +8,7 @@
 #define AppName      "Attendance"
 #define AppExeName   "attendance-widget.exe"
 #define AppPublisher "Fahrul Septiana"
-#define AppId        "{{6F1E4C5B-9A2D-4E7C-8F3B-2D5A1C9E4B70}}"
+#define AppId        "{{6F1E4C5B-9A2D-4E7C-8F3B-2D5A1C9E4B70}"
 
 ; Passed in by build.ps1; the fallback keeps a plain ISCC run working.
 #ifndef AppVersion

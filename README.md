@@ -18,7 +18,7 @@ clocking in, one for clocking out — and reminds you when it is time.
 
 ## Install
 
-Download `Attendance-1.0.0-setup.exe` from
+Download `Attendance-<version>-setup.exe` from
 [Releases](https://github.com/fahrulseptiana/attendance-widget/releases) and run it. It installs
 for the current user only (no admin rights): Start menu entry, optional desktop icon, optional
 auto-start. Everything is removable from *Settings → Apps*.

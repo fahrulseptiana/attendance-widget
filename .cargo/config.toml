@@ -1,0 +1,4 @@
+# Ship a self-contained executable: with a dynamic CRT the exe needs
+# VCRUNTIME140.dll, which a clean Windows install does not necessarily have.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

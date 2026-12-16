@@ -38,7 +38,9 @@ jobs:
           path: dist/*-setup.exe
 
   macos:
-    runs-on: macos-latest
+    # `macos-latest` is an arm64 runner and can queue indefinitely under
+    # capacity constraints; the Intel runner still builds both slices.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 

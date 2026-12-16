@@ -5,13 +5,12 @@
 //! shortcut: the shell starts this executable with `attendance:clock-in`, which
 //! marks the action done and opens its form, instead of showing a second widget.
 
-use chrono::Local;
-
+use crate::adapters::completion;
 use crate::adapters::json_config::JsonConfigStore;
 use crate::adapters::shell_opener::ShellUrlOpener;
 use crate::domain::schedule::TaskKind;
 use crate::platform;
-use crate::ports::{ConfigStore, NotifyError, UrlOpener};
+use crate::ports::NotifyError;
 use crate::product;
 
 /// Registered under `HKCU\Software\Classes`.
@@ -45,26 +44,15 @@ pub fn register() -> Result<(), NotifyError> {
 /// Runs an `attendance:` activation: marks the action done, opens its form, and
 /// reports that this process has nothing else to do.
 pub fn handle(args: impl IntoIterator<Item = String>) -> bool {
-    let Some(kind) = args.into_iter().find_map(|arg| kind_from_uri(&arg)) else {
-        return false;
+    let kind = match args.into_iter().find_map(|arg| kind_from_uri(&arg)) {
+        Some(kind) => kind,
+        None => return false,
     };
 
     let Ok(store) = JsonConfigStore::in_appdata() else {
         return true;
     };
-    let Ok(mut config) = store.load() else {
-        return true;
-    };
-
-    kind.set_completed(&mut config.completed, Some(Local::now().naive_local()));
-    let _ = store.save(&config);
-
-    // The form lives in the config, so a URL edited after the reminder was shown
-    // is still honoured.
-    let url = kind.config(&config).url.trim();
-    if !url.is_empty() {
-        let _ = ShellUrlOpener::new().open(url);
-    }
+    completion::complete_and_open(&store, &ShellUrlOpener::new(), kind);
 
     true
 }

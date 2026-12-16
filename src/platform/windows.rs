@@ -27,6 +27,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowRect};
 use windows::core::HSTRING;
 
+use super::WorkArea;
+
 /// Style bits that make DWM draw a window frame around the widget.
 ///
 /// `WS_CAPTION | WS_BORDER | WS_SYSMENU` is exactly what winit writes back on
@@ -43,21 +45,6 @@ const FRAMING_STYLE: isize = (WS_CAPTION.0
 
 const FRAMING_EX_STYLE: isize =
     (WS_EX_WINDOWEDGE.0 | WS_EX_CLIENTEDGE.0 | WS_EX_STATICEDGE.0 | WS_EX_DLGMODALFRAME.0) as isize;
-
-/// Usable area of the primary monitor (taskbar excluded), in points.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct WorkArea {
-    pub left: f32,
-    pub top: f32,
-    pub width: f32,
-    pub height: f32,
-}
-
-impl WorkArea {
-    pub fn right(self) -> f32 {
-        self.left + self.width
-    }
-}
 
 /// Reads the primary monitor's work area, so placement can be relative to the
 /// screen instead of a fixed pixel offset.

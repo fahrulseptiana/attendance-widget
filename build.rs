@@ -2,9 +2,9 @@
 //!
 //! The icon is generated from `src/icons` instead of being a committed image, so
 //! the exe, the window and the tray all show the same artwork from one source.
-//! Windows needs it as a resource, which is compiled here with the SDK's
-//! `rc.exe`; when that cannot be found the build still succeeds, only without an
-//! icon.
+//! Windows compiles it as a resource with the SDK's `rc.exe`; macOS writes an
+//! `.icns` from the same geometry. When that cannot be done the build still
+//! succeeds, only without an app icon.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,11 +26,16 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/icons");
     println!("cargo:rerun-if-changed=src/product.rs");
+    println!("cargo:rerun-if-env-changed=ATTENDANCE_ICON_PATH");
 
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
-        return;
+    match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("windows") => build_windows(),
+        Ok("macos") => build_macos(),
+        _ => {}
     }
+}
 
+fn build_windows() {
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
     let ico = out_dir.join("attendance-widget.ico");
 
@@ -70,6 +75,86 @@ fn main() {
         }
         other => println!("cargo:warning=rc.exe failed ({other:?}); building without an app icon"),
     }
+}
+
+/// macOS app icon: the same Feather clock as an `.icns` of PNG chunks.
+///
+/// Set `ATTENDANCE_ICON_PATH` to choose where it lands; otherwise it is written
+/// to `OUT_DIR`, so plain `cargo build`/`cargo test` still work without a bundle.
+fn build_macos() {
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
+    let path = std::env::var_os("ATTENDANCE_ICON_PATH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| out_dir.join("attendance-widget.icns"));
+
+    if let Some(parent) = path.parent()
+        && let Err(err) = fs::create_dir_all(parent)
+    {
+        println!("cargo:warning=could not create the macOS icon directory: {err}");
+        return;
+    }
+
+    if let Err(err) = write_icns(&path) {
+        println!("cargo:warning=could not generate the macOS app icon: {err}");
+    }
+}
+
+/// Standard iconset chunks. Several sizes appear twice under their 1x and 2x
+/// chunk types, matching what `iconutil` produces.
+const ICNS_CHUNKS: [(&[u8; 4], u32); 11] = [
+    (b"icp4", 16),
+    (b"icp5", 32),
+    (b"icp6", 64),
+    (b"ic07", 128),
+    (b"ic08", 256),
+    (b"ic09", 512),
+    (b"ic10", 1024),
+    (b"ic11", 32),
+    (b"ic12", 64),
+    (b"ic13", 256),
+    (b"ic14", 512),
+];
+
+fn write_icns(path: &Path) -> Result<(), String> {
+    let sizes = [16u32, 32, 64, 128, 256, 512, 1024];
+    let mut images: Vec<(u32, Vec<u8>)> = Vec::with_capacity(sizes.len());
+    for size in sizes {
+        let pixels = icons::rasterize(Icon::Clock, size, BRAND_COLOUR);
+        images.push((size, encode_png(size, &pixels)?));
+    }
+
+    let mut body = Vec::new();
+    for (kind, size) in ICNS_CHUNKS {
+        let png = images
+            .iter()
+            .find(|(image_size, _)| *image_size == size)
+            .map(|(_, png)| png)
+            .expect("every ICNS size was encoded above");
+        let length = 8 + png.len();
+        body.extend_from_slice(kind);
+        body.extend_from_slice(&(length as u32).to_be_bytes());
+        body.extend_from_slice(png);
+    }
+
+    let mut file = Vec::with_capacity(8 + body.len());
+    file.extend_from_slice(b"icns");
+    file.extend_from_slice(&((8 + body.len()) as u32).to_be_bytes());
+    file.extend_from_slice(&body);
+    fs::write(path, file).map_err(|err| format!("{}: {err}", path.display()))
+}
+
+fn encode_png(size: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, size, size);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().map_err(|err| err.to_string())?;
+        writer
+            .write_image_data(rgba)
+            .map_err(|err| err.to_string())?;
+    }
+    Ok(out)
 }
 
 /// Icon plus version metadata, as an `rc.exe` script.

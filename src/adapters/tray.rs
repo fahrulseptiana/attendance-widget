@@ -1,4 +1,4 @@
-//! [`Tray`] backed by the Windows notification area.
+//! [`Tray`] backed by the OS notification area (Windows) or menu bar (macOS).
 
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
@@ -9,20 +9,18 @@ use tray_icon::{Icon as TrayImage, TrayIcon, TrayIconBuilder};
 use crate::icons::{self, Icon};
 use crate::ports::{Tray, TrayCommand, TrayError};
 
-const TRAY_SIZE: u32 = 32;
-
 const OPEN_ID: &str = "open";
 const EXIT_ID: &str = "exit";
 
-pub struct WinTray {
-    /// Dropping this removes the icon from the notification area.
+pub struct SystemTray {
+    /// Dropping this removes the icon from the notification area/menu bar.
     _icon: TrayIcon,
     commands: Receiver<TrayCommand>,
 }
 
-impl WinTray {
+impl SystemTray {
     /// Must be called on the thread that runs the window event loop, because the
-    /// icon is backed by a window owned by that thread.
+    /// icon is owned by that thread.
     ///
     /// `wake` is called when a menu item is chosen, so the UI can react at once
     /// instead of on its next one-second tick.
@@ -35,14 +33,16 @@ impl WinTray {
         ])
         .map_err(|err| TrayError(err.to_string()))?;
 
-        let pixels = icons::rasterize(Icon::Clock, TRAY_SIZE, icons::BRAND_COLOUR);
-        let icon = TrayImage::from_rgba(pixels, TRAY_SIZE, TRAY_SIZE)
-            .map_err(|err| TrayError(err.to_string()))?;
-
-        let tray = TrayIconBuilder::new()
+        let icon = tray_image()?;
+        let builder = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
-            .with_tooltip(crate::product::NAME)
-            .with_icon(icon)
+            .with_tooltip(crate::product::NAME);
+        #[cfg(target_os = "windows")]
+        let builder = builder.with_icon(icon);
+        #[cfg(target_os = "macos")]
+        let builder = builder.with_icon_templated(icon);
+
+        let tray = builder
             .with_menu_on_left_click(true)
             .build()
             .map_err(|err| TrayError(err.to_string()))?;
@@ -68,7 +68,24 @@ impl WinTray {
     }
 }
 
-impl Tray for WinTray {
+#[cfg(target_os = "windows")]
+fn tray_image() -> Result<TrayImage, TrayError> {
+    const TRAY_SIZE: u32 = 32;
+    let pixels = icons::rasterize(Icon::Clock, TRAY_SIZE, icons::BRAND_COLOUR);
+    TrayImage::from_rgba(pixels, TRAY_SIZE, TRAY_SIZE).map_err(|err| TrayError(err.to_string()))
+}
+
+#[cfg(target_os = "macos")]
+fn tray_image() -> Result<TrayImage, TrayError> {
+    // A template image uses only its alpha channel, so the system tints it for
+    // light and dark menu bars. 36px at 2x renders as an 18pt menu-bar glyph.
+    const TRAY_SIZE: u32 = 36;
+    let pixels = icons::rasterize(Icon::Clock, TRAY_SIZE, [0, 0, 0]);
+    TrayImage::from_rgba_with_scale(pixels, TRAY_SIZE, TRAY_SIZE, 2.0)
+        .map_err(|err| TrayError(err.to_string()))
+}
+
+impl Tray for SystemTray {
     fn next_command(&self) -> Option<TrayCommand> {
         self.commands.try_recv().ok()
     }

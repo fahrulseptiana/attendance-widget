@@ -625,6 +625,16 @@ enum TrayAction {
 }
 
 impl<O: UrlOpener, S: ConfigStore> eframe::App for AttendanceApp<O, S> {
+    #[cfg(target_os = "macos")]
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // A desktop-layer widget is reported as occluded whenever a normal
+        // window covers it. eframe skips `ui` for occluded windows, which would
+        // stop reminders, tray commands and window enforcement; ask for a
+        // painted frame and keep the one-second tick alive.
+        ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+        ctx.request_repaint();
+    }
+
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         // The window is opaque; its rounded shape comes from the window region.
         BACKGROUND.to_normalized_gamma_f32()

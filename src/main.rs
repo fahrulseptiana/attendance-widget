@@ -1,7 +1,10 @@
 //! Composition root: wires the real adapters into the app, then hands control
 //! to eframe. Nothing else lives here.
 
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(
+    all(not(debug_assertions), target_os = "windows"),
+    windows_subsystem = "windows"
+)]
 
 mod adapters;
 mod app;
@@ -14,12 +17,15 @@ mod product;
 use eframe::egui;
 
 use adapters::json_config::JsonConfigStore;
-use adapters::shell_opener::ShellUrlOpener;
-use adapters::toast::ToastNotifier;
-use adapters::tray::WinTray;
+use adapters::tray::SystemTray;
 use app::{AttendanceApp, Launch};
 use icons::Icon;
 use ports::{Notifier, Tray};
+
+#[cfg(target_os = "macos")]
+use adapters::macos::opener::MacUrlOpener as SystemUrlOpener;
+#[cfg(target_os = "windows")]
+use adapters::shell_opener::ShellUrlOpener as SystemUrlOpener;
 
 /// Starting height; the app resizes itself to fit its content afterwards.
 const INITIAL_SIZE: [f32; 2] = [296.0, 240.0];
@@ -32,6 +38,7 @@ const INITIAL_SIZE: [f32; 2] = [296.0, 240.0];
 /// which blocks the widget before it has drawn anything. Direct3D 12, with the
 /// WARP software rasteriser as a fallback, is the reliable Windows backend.
 /// Setting `WGPU_BACKEND` explicitly still overrides this.
+#[cfg(target_os = "windows")]
 fn use_direct3d12_for_wgpu() {
     if std::env::var_os("WGPU_BACKEND").is_none() {
         // SAFETY: called at the very start of `main`, before any thread exists.
@@ -40,11 +47,13 @@ fn use_direct3d12_for_wgpu() {
 }
 
 fn main() -> eframe::Result {
+    #[cfg(target_os = "windows")]
     use_direct3d12_for_wgpu();
     install_failure_logging();
 
     // A reminder action re-launches this executable with an `attendance:` argument.
     // Finish the action and exit, instead of opening a second widget.
+    #[cfg(target_os = "windows")]
     if adapters::activation::handle(std::env::args().skip(1)) {
         return Ok(());
     }
@@ -54,24 +63,31 @@ fn main() -> eframe::Result {
     // desktop layer with everything else.
     let autostart = std::env::args().skip(1).any(|arg| arg == "--autostart");
 
-    let store =
-        JsonConfigStore::in_appdata().expect("cannot resolve the %APPDATA% config directory");
+    let store = JsonConfigStore::in_appdata().expect("cannot resolve the config directory");
+    let opener = SystemUrlOpener::new();
+
+    let viewport = egui::ViewportBuilder::default()
+        .with_title(product::NAME)
+        .with_inner_size(INITIAL_SIZE)
+        .with_decorations(false)
+        .with_resizable(false)
+        // No taskbar button and no Alt-Tab entry: this is a desktop widget.
+        .with_taskbar(false)
+        // Do not steal focus from whatever the user is doing at logon.
+        .with_active(false)
+        .with_icon(egui::IconData {
+            rgba: icons::rasterize(Icon::Clock, 64, icons::BRAND_COLOUR),
+            width: 64,
+            height: 64,
+        });
+    // macOS clips the corners with the view layer, so the window must not be
+    // opaque. Windows deliberately stays opaque (DX12 surface alpha is not
+    // reliable there) and uses a window region instead.
+    #[cfg(target_os = "macos")]
+    let viewport = viewport.with_transparent(true);
 
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title(product::NAME)
-            .with_inner_size(INITIAL_SIZE)
-            .with_decorations(false)
-            .with_resizable(false)
-            // No taskbar button and no Alt-Tab entry: this is a desktop widget.
-            .with_taskbar(false)
-            // Do not steal focus from whatever the user is doing at logon.
-            .with_active(false)
-            .with_icon(egui::IconData {
-                rgba: icons::rasterize(Icon::Clock, 64, icons::BRAND_COLOUR),
-                width: 64,
-                height: 64,
-            }),
+        viewport,
         ..Default::default()
     };
 
@@ -85,24 +101,26 @@ fn main() -> eframe::Result {
             // The tray icon must be built on this thread: its menu is driven by
             // the same message loop that drives the window.
             let repaint = cc.egui_ctx.clone();
-            let tray = WinTray::new(move || repaint.request_repaint())
+            let tray = SystemTray::new(move || repaint.request_repaint())
                 .map(|tray| Box::new(tray) as Box<dyn Tray>)
                 .map_err(|err| eprintln!("{err}"))
                 .ok();
 
-            let notifier = ToastNotifier::new()
+            #[cfg(target_os = "windows")]
+            let notifier = adapters::toast::ToastNotifier::new();
+            #[cfg(target_os = "macos")]
+            let notifier = adapters::macos::toast::MacNotifier::new(store.clone(), opener);
+            let notifier = notifier
                 .map(|notifier| Box::new(notifier) as Box<dyn Notifier>)
                 .map_err(|err| eprintln!("{err}"))
                 .ok();
 
             Ok(Box::new(
-                AttendanceApp::new(ShellUrlOpener::new(), store, tray, notifier).launch(
-                    if autostart {
-                        Launch::AutoStart
-                    } else {
-                        Launch::Manual
-                    },
-                ),
+                AttendanceApp::new(opener, store, tray, notifier).launch(if autostart {
+                    Launch::AutoStart
+                } else {
+                    Launch::Manual
+                }),
             ))
         }),
     );
